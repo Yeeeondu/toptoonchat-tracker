@@ -250,6 +250,35 @@ function drawCountry(card, m) {
   s.querySelector(".hit").addEventListener("mouseleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); });
 }
 
+// ───────── 종합 탭: 월별 합계 ─────────
+// 매일 아침 수집값은 '전날까지'의 누적이므로, 그달 1일 수집 → 다음 달 1일 수집 사이의 순증을 그달 합계로 봅니다.
+// 순증은 막대와 같은 기준(두 수집 모두에 있는 항목의 증가분, 내려간 캐릭터는 이후 0)이고,
+// 1일 이전부터 수집한 달만 보여 줍니다(트래킹 중간에 시작한 달은 부정확해서 제외).
+const monthOf = date => { const t = new Date(date + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() - 1); return t.toISOString().slice(0, 7); };
+function monthlyTotals(d) {
+  const days = d.days;
+  if (days.length < 2) return [];
+  const out = new Map();
+  for (let i = 1; i < days.length; i++) {
+    const m = monthOf(days[i].date);
+    if (days[0].date > m + "-01") continue;
+    const o = out.get(m) || { m, view: 0, chat: 0, last: days[i].date };
+    o.view += d.gain[i].view; o.chat += d.gain[i].chat; o.last = days[i].date;
+    out.set(m, o);
+  }
+  const cur = monthOf(days[days.length - 1].date);
+  return [...out.values()].map(o => ({ ...o, done: o.m < cur }));
+}
+function monthlyHtml(d) {
+  const rows = monthlyTotals(d);
+  if (!rows.length) return "";
+  const md = s => `${+s.slice(5, 7)}/${+s.slice(8)}`;
+  return `<table class="monthly"><thead><tr><th class="l">월별 합계</th><th>View</th><th>Chat</th></tr></thead><tbody>` +
+    rows.slice().reverse().map(o => `<tr class="${o.done ? "" : "ing"}"><td class="l">${o.m.slice(0, 4)}년 ${+o.m.slice(5)}월` +
+      (o.done ? "" : ` <small>진행 중 · ${md(o.last)} 수집까지</small>`) + `</td><td>${fmt(o.view)}</td><td>${fmt(o.chat)}</td></tr>`).join("") +
+    `</tbody></table>`;
+}
+
 function renderAll() {
   const box = $("#countries");
   box.innerHTML = MARKETS.map(m => {
@@ -264,7 +293,7 @@ function renderAll() {
     return `<article class="panel country" data-id="${m.id}">
       <div class="chead"><h2><i style="background:var(${m.color})"></i>${m.name}</h2>
         <div class="stats">${stat("view", "View")}${stat("chat", "Chat")}</div></div>
-      <div class="plot"></div></article>`;
+      <div class="plot"></div>${monthlyHtml(d)}</article>`;
   }).join("");
   box.querySelectorAll(".country").forEach(card => drawCountry(card, MARKETS.find(m => m.id === card.dataset.id)));
 }
