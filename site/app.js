@@ -262,20 +262,25 @@ function monthlyTotals(d) {
   for (let i = 1; i < days.length; i++) {
     const m = monthOf(days[i].date);
     if (days[0].date > m + "-01") continue;
-    const o = out.get(m) || { m, view: 0, chat: 0, last: days[i].date };
-    o.view += d.gain[i].view; o.chat += d.gain[i].chat; o.last = days[i].date;
+    const o = out.get(m) || { m, view: 0, chat: 0, last: days[i].date, start: days[i - 1].captured_at };
+    o.view += d.gain[i].view; o.chat += d.gain[i].chat; o.last = days[i].date; o.end = days[i].captured_at;
     out.set(m, o);
   }
   const cur = monthOf(days[days.length - 1].date);
-  return [...out.values()].map(o => ({ ...o, done: o.m < cur }));
+  // 일평균: 그달 합계 ÷ 실제로 덮은 기간(첫 수집~마지막 수집, 시간 단위로 환산한 일수)
+  return [...out.values()].map(o => {
+    const dd = (new Date(o.end) - new Date(o.start)) / 86400e3;
+    return { ...o, done: o.m < cur, avgView: dd > 0 ? o.view / dd : null, avgChat: dd > 0 ? o.chat / dd : null };
+  });
 }
 function monthlyHtml(d) {
   const rows = monthlyTotals(d);
   if (!rows.length) return "";
   const md = s => `${+s.slice(5, 7)}/${+s.slice(8)}`;
+  const avg = v => (v == null ? "" : `<small class="avg" style="display:block">일평균 ${fmt(Math.round(v))}</small>`);
   return `<table class="monthly"><thead><tr><th class="l">월별 합계</th><th>View</th><th>Chat</th></tr></thead><tbody>` +
     rows.slice().reverse().map(o => `<tr class="${o.done ? "" : "ing"}"><td class="l">${o.m.slice(0, 4)}년 ${+o.m.slice(5)}월` +
-      (o.done ? "" : ` <small>진행 중 · ${md(o.last)} 수집까지</small>`) + `</td><td>${fmt(o.view)}</td><td>${fmt(o.chat)}</td></tr>`).join("") +
+      (o.done ? "" : ` <small>진행 중 · ${md(o.last)} 수집까지</small>`) + `</td><td>${fmt(o.view)}${avg(o.avgView)}</td><td>${fmt(o.chat)}${avg(o.avgChat)}</td></tr>`).join("") +
     `</tbody></table>`;
 }
 
