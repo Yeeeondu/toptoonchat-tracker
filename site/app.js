@@ -250,38 +250,54 @@ function drawCountry(card, m) {
   s.querySelector(".hit").addEventListener("mouseleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); });
 }
 
-// ───────── 종합 탭: 월별 합계 ─────────
-// 매일 아침 수집값은 '전날까지'의 누적이므로, 그달 1일 수집 → 다음 달 1일 수집 사이의 순증을 그달 합계로 봅니다.
+// ───────── 종합 탭: 주별 합계 ─────────
+// 매일 아침 수집값은 '전날까지'의 누적이므로, 수집일 하루 전을 그 순증이 쌓인 날로 봅니다.
+// 주는 월~일이고, 그 주 목요일이 속한 달 기준으로 'n월 n주'라고 부릅니다(달에 걸친 주는 목요일 쪽 달).
 // 순증은 막대와 같은 기준(두 수집 모두에 있는 항목의 증가분, 내려간 캐릭터는 이후 0)이고,
-// 1일 이전부터 수집한 달만 보여 줍니다(트래킹 중간에 시작한 달은 부정확해서 제외).
-const monthOf = date => { const t = new Date(date + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() - 1); return t.toISOString().slice(0, 7); };
-function monthlyTotals(d) {
+// 그 주 월요일 아침 이전부터 수집한 주만 보여 줍니다(트래킹 중간에 시작한 주는 부정확해서 제외).
+const dayBefore = date => { const t = new Date(date + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() - 1); return t; };
+const ymd = t => t.toISOString().slice(0, 10);
+const addDays = (t, n) => { const x = new Date(t); x.setUTCDate(x.getUTCDate() + n); return x; };
+const weekStart = t => addDays(t, -((t.getUTCDay() + 6) % 7));
+function weekLabel(w) {
+  const mon = new Date(w + "T00:00:00Z"), th = addDays(mon, 3), sun = addDays(mon, 6);
+  const md = t => `${t.getUTCMonth() + 1}/${t.getUTCDate()}`;
+  return { name: `${th.getUTCMonth() + 1}월 ${Math.floor((th.getUTCDate() - 1) / 7) + 1}주`, range: `${md(mon)}~${md(sun)}` };
+}
+function weeklyTotals(d) {
   const days = d.days;
   if (days.length < 2) return [];
   const out = new Map();
   for (let i = 1; i < days.length; i++) {
-    const m = monthOf(days[i].date);
-    if (days[0].date > m + "-01") continue;
-    const o = out.get(m) || { m, view: 0, chat: 0, last: days[i].date, start: days[i - 1].captured_at };
+    const w = ymd(weekStart(dayBefore(days[i].date)));
+    if (days[0].date > w) continue;
+    const o = out.get(w) || { w, view: 0, chat: 0, last: days[i].date, start: days[i - 1].captured_at };
     o.view += d.gain[i].view; o.chat += d.gain[i].chat; o.last = days[i].date; o.end = days[i].captured_at;
-    out.set(m, o);
+    out.set(w, o);
   }
-  const cur = monthOf(days[days.length - 1].date);
-  // 일평균: 그달 합계 ÷ 실제로 덮은 기간(첫 수집~마지막 수집, 시간 단위로 환산한 일수)
+  const cur = ymd(weekStart(dayBefore(days[days.length - 1].date)));
+  // 일평균: 그 주 합계 ÷ 실제로 덮은 기간(첫 수집~마지막 수집, 시간 단위로 환산한 일수)
   return [...out.values()].map(o => {
     const dd = (new Date(o.end) - new Date(o.start)) / 86400e3;
-    return { ...o, done: o.m < cur, avgView: dd > 0 ? o.view / dd : null, avgChat: dd > 0 ? o.chat / dd : null };
+    return { ...o, done: o.w < cur, avgView: dd > 0 ? o.view / dd : null, avgChat: dd > 0 ? o.chat / dd : null };
   });
 }
-function monthlyHtml(d) {
-  const rows = monthlyTotals(d);
+const WEEK_ROWS = 8; // 최근 몇 주를 바로 보여 줄지(나머지는 '이전 주 보기'로 접어 둠)
+function weeklyHtml(d) {
+  const rows = weeklyTotals(d).reverse();
   if (!rows.length) return "";
   const md = s => `${+s.slice(5, 7)}/${+s.slice(8)}`;
   const avg = v => (v == null ? "" : `<small class="avg" style="display:block">일평균 ${fmt(Math.round(v))}</small>`);
-  return `<table class="monthly"><thead><tr><th class="l">월별 합계</th><th>View</th><th>Chat</th></tr></thead><tbody>` +
-    rows.slice().reverse().map(o => `<tr class="${o.done ? "" : "ing"}"><td class="l">${o.m.slice(0, 4)}년 ${+o.m.slice(5)}월` +
-      (o.done ? "" : ` <small>진행 중 · ${md(o.last)} 수집까지</small>`) + `</td><td>${fmt(o.view)}${avg(o.avgView)}</td><td>${fmt(o.chat)}${avg(o.avgChat)}</td></tr>`).join("") +
-    `</tbody></table>`;
+  const tr = o => { const L = weekLabel(o.w);
+    return `<tr class="${o.done ? "" : "ing"}"><td class="l">${L.name} <small>${L.range}</small>` +
+      (o.done ? "" : `<small style="display:block">진행 중 · ${md(o.last)} 수집까지</small>`) +
+      `</td><td>${fmt(o.view)}${avg(o.avgView)}</td><td>${fmt(o.chat)}${avg(o.avgChat)}</td></tr>`; };
+  const head = `<thead><tr><th class="l">주별 합계</th><th>View</th><th>Chat</th></tr></thead>`;
+  const recent = `<table class="monthly">${head}<tbody>${rows.slice(0, WEEK_ROWS).map(tr).join("")}</tbody></table>`;
+  const older = rows.length > WEEK_ROWS
+    ? `<details class="weeks-old"><summary>이전 주 보기 (${rows.length - WEEK_ROWS}주)</summary><table class="monthly">${head}<tbody>${rows.slice(WEEK_ROWS).map(tr).join("")}</tbody></table></details>`
+    : "";
+  return recent + older;
 }
 
 function renderAll() {
@@ -298,7 +314,7 @@ function renderAll() {
     return `<article class="panel country" data-id="${m.id}">
       <div class="chead"><h2><i style="background:var(${m.color})"></i>${m.name}</h2>
         <div class="stats">${stat("view", "View")}${stat("chat", "Chat")}</div></div>
-      <div class="plot"></div>${monthlyHtml(d)}</article>`;
+      <div class="plot"></div>${weeklyHtml(d)}</article>`;
   }).join("");
   box.querySelectorAll(".country").forEach(card => drawCountry(card, MARKETS.find(m => m.id === card.dataset.id)));
 }
